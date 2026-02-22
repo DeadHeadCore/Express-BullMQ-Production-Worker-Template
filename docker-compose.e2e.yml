@@ -1,0 +1,50 @@
+services:
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "${E2E_REDIS_PORT:-6380}:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  api:
+    build: .
+    command: ["node", "dist/main.api.js"]
+    environment:
+      NODE_ENV: test
+      PORT: 3000
+      LOG_LEVEL: warn
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      REDIS_DB: 0
+      QUEUE_NAME: ${E2E_QUEUE_NAME:-demo-jobs-e2e}
+      WORKER_CONCURRENCY: 2
+      PROCESSING_DELAY_MS: 100
+      IDEMPOTENCY_TTL_SECONDS: 600
+      IDEMPOTENCY_LOCK_TTL_SECONDS: 60
+    ports:
+      - "${E2E_API_PORT:-3001}:3000"
+    depends_on:
+      redis:
+        condition: service_healthy
+
+  worker:
+    build: .
+    command: ["node", "dist/main.worker.js"]
+    environment:
+      NODE_ENV: test
+      PORT: 3000
+      LOG_LEVEL: warn
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      REDIS_DB: 0
+      QUEUE_NAME: ${E2E_QUEUE_NAME:-demo-jobs-e2e}
+      WORKER_CONCURRENCY: 2
+      PROCESSING_DELAY_MS: 100
+      IDEMPOTENCY_TTL_SECONDS: 600
+      IDEMPOTENCY_LOCK_TTL_SECONDS: 60
+    depends_on:
+      redis:
+        condition: service_healthy

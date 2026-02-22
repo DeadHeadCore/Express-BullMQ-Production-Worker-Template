@@ -1,0 +1,84 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+      - master
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  unit:
+    name: Unit Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install dependencies
+        run: npm install
+
+      - name: Build
+        run: npm run build
+
+      - name: Run unit tests
+        run: npm run test:unit
+
+  e2e:
+    name: E2E Tests (Docker Compose)
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    needs: unit
+    env:
+      E2E_COMPOSE_PROJECT_NAME: ci-e2e-${{ github.run_id }}-${{ github.run_attempt }}
+      E2E_API_PORT: "3001"
+      E2E_REDIS_PORT: "6380"
+      E2E_QUEUE_NAME: ci-e2e-${{ github.run_id }}-${{ github.run_attempt }}
+      E2E_AUTO_CLEANUP: "0"
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Show Docker versions
+        run: |
+          docker --version
+          docker compose version
+
+      - name: Install dependencies
+        run: npm install
+
+      - name: Run e2e tests
+        run: npm run test:e2e
+
+      - name: Docker Compose logs (on failure)
+        if: failure()
+        run: |
+          docker compose -f docker-compose.e2e.yml -p "$E2E_COMPOSE_PROJECT_NAME" ps
+          docker compose -f docker-compose.e2e.yml -p "$E2E_COMPOSE_PROJECT_NAME" logs --no-color
+
+      - name: Docker Compose cleanup
+        if: always()
+        run: docker compose -f docker-compose.e2e.yml -p "$E2E_COMPOSE_PROJECT_NAME" down --volumes --remove-orphans
